@@ -57,47 +57,75 @@ runs:
 
     - name: Get the result
       id: map-workflow-output
+      env:
+        INPUT_ACTION: ${{ inputs.action }}
+        INPUT_MAPS: ${{ inputs.maps }}
       run: |
-        IFS=',' read -ra FILES <<< "${{ inputs.maps }}"
+        set -uo pipefail
+
+        IFS=',' read -ra FILES <<< "$INPUT_MAPS"
         overall_status=0
-        status_message=""
-        
-        case ${{ inputs.action }} in
+
+        resolve_workspace_path() {
+          local requested_path="$1"
+          local resolved_path
+          if [[ -z "$requested_path" || "$requested_path" == /* ]]; then
+            return 1
+          fi
+          resolved_path="$(realpath -m -- "$GITHUB_WORKSPACE/$requested_path")"
+          case "$resolved_path" in
+            "$GITHUB_WORKSPACE"/*)
+              printf '%s\n' "$resolved_path"
+              ;;
+            *)
+              return 1
+              ;;
+          esac
+        }
+
+        case "$INPUT_ACTION" in
           check)
             for file in "${FILES[@]}"; do
-              if [[ $file == *.map ]]; then
-                uv run maps_workflow/main.py --ci --action check --map ${{ github.workspace }}/$file >> $GITHUB_STEP_SUMMARY 2>&1
-
-                if [ $? -ne 0 ]; then
-                  overall_status=1
-                fi
+              if [[ "$file" != *.map ]] || ! map_path="$(resolve_workspace_path "$file")"; then
+                printf '❌ Invalid map path: `%s`\n' "$file" >> "$GITHUB_STEP_SUMMARY"
+                overall_status=1
+                continue
+              fi
+              if ! uv run maps_workflow/main.py --ci --action check --map "$map_path" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
+                overall_status=1
               fi
             done
             ;;
 
           generate_votes)
-            uv run maps_workflow/main.py --ci --action generate_votes --map ${{ github.workspace }}/$file >> $GITHUB_STEP_SUMMARY 2>&1
-            overall_status=$?
+            if [[ ${#FILES[@]} -ne 1 ]] || ! csv_path="$(resolve_workspace_path "${FILES[0]}")"; then
+              echo "❌ generate_votes requires one workspace-relative CSV path." >> "$GITHUB_STEP_SUMMARY"
+              overall_status=1
+            elif ! uv run maps_workflow/main.py --ci --action generate_votes \
+              --mapscsv "$csv_path" --output-dir "$GITHUB_WORKSPACE/votes" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
+              overall_status=1
+            fi
             ;;
-          
+
           check_if_vote_exists)
-            uv run maps_workflow/main.py --ci --action check_if_vote_exists --mapscsv ${{ github.workspace }}/maps.csv >> $GITHUB_STEP_SUMMARY 2>&1
-            overall_status=$?
+            if ! uv run maps_workflow/main.py --ci --action check_if_vote_exists \
+              --mapscsv "$GITHUB_WORKSPACE/maps.csv" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
+              overall_status=1
+            fi
             ;;
-          
+
           *)
-            echo "❌ Invalid action defined!" >> $GITHUB_STEP_SUMMARY
+            echo "❌ Invalid action defined!" >> "$GITHUB_STEP_SUMMARY"
             overall_status=1
             ;;
         esac
 
         {
           echo "status<<EOF"
-          echo "$(cat $GITHUB_STEP_SUMMARY)"
-          echo "EOF";
-        } >> $GITHUB_OUTPUT
+          cat "$GITHUB_STEP_SUMMARY"
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
 
-        # Exit with the overall status
-        # exit $overall_status
+        exit "$overall_status"
       shell: bash
       working-directory: ${{ github.action_path }}
