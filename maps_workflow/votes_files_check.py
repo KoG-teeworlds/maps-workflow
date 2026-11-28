@@ -1,25 +1,39 @@
-import os
+"""Validate that generated vote files only contain supported characters."""
 
-def check_ascii_files(folder_path="votes"):
-    IGNORED_CHARS = {'★', '☆', ' ', '☒', '☐'}
-    
-    for entry in os.listdir(folder_path):
-        filepath = os.path.join(folder_path, entry)
-        
-        if not os.path.isfile(filepath):
+import sys
+from pathlib import Path
+
+ALLOWED_NON_ASCII = frozenset(("★", "☆", " ", "☒", "☐"))
+
+
+def find_invalid_characters(folder_path: str | Path = "votes") -> list[str]:
+    """Return actionable violations for every invalid character or unreadable file."""
+    violations = []
+    for path in sorted(Path(folder_path).iterdir()):
+        if not path.is_file():
             continue
-        
         try:
-            with open(filepath, 'r', encoding='utf-8', errors='replace') as f:
-                for line_number, line in enumerate(f, 1):
-                    
-                    for char in line:
-                        if ord(char) > 127:
-                            if char not in IGNORED_CHARS:
-                                print(f"\n found {char} in {filepath}")
-                
-        except Exception as e:
-            print(f"Could not process {entry}: {e}")
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            violations.append(f"{path}: could not read UTF-8 text: {error}")
+            continue
+
+        for line_number, line in enumerate(content.splitlines(), start=1):
+            for column, character in enumerate(line, start=1):
+                if ord(character) > 127 and character not in ALLOWED_NON_ASCII:
+                    violations.append(
+                        f"{path}:{line_number}:{column}: unsupported character {character!r} (U+{ord(character):04X})"
+                    )
+    return violations
+
+
+def check_ascii_files(folder_path: str | Path = "votes") -> bool:
+    """Print violations and report whether all files are valid."""
+    violations = find_invalid_characters(folder_path)
+    for violation in violations:
+        print(violation, file=sys.stderr)
+    return not violations
+
 
 if __name__ == "__main__":
-    check_ascii_files()
+    raise SystemExit(0 if check_ascii_files() else 1)

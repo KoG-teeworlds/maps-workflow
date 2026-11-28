@@ -6,9 +6,9 @@ import time
 import traceback
 import types
 from pathlib import Path
-import vote_menu_generator
 
 import twmap
+import vote_menu_generator
 from baserule import BaseRule, BaseRuleConfig, RuleStatus, Status
 from pydantic import ValidationError
 from ruamel.yaml import YAML
@@ -229,6 +229,7 @@ if __name__ == "__main__":
     parser.add_argument("--ci", action="store_true")
     parser.add_argument("--action", default=os.environ.get("ACTION", "check"))
     parser.add_argument("--mapscsv")
+    parser.add_argument("--output-dir", default="votes")
     args = parser.parse_args()
 
     output = []
@@ -257,14 +258,17 @@ if __name__ == "__main__":
 
         elif args.action == "generate_votes":
             output.append("Generating votes... please wait")
-            vote_menu_generator.generate_votes()
+            generated = vote_menu_generator.generate_votes(args.mapscsv, args.output_dir)
+            output.append(f"✅ Generated {len(generated)} vote menu(s).")
         elif args.action == "check_if_vote_exists":
             output.append(f"Reading {args.mapscsv} ...")
         else:
             output.append("❌ Invalid action defined!")
             exit_code = 1
-    except Exception:
+    except Exception as exception:
+        output.append(f"❌ {exception}")
         exit_code = 1
     finally:
         for line in output:
             print(line)
+    raise SystemExit(exit_code)
