@@ -169,6 +169,8 @@ for rule_name, rule_result in result.rule_results.items():
 
 ### GitHub Actions
 
+The action runs in a prebuilt image; pin it to a release commit (see [docs/TOOLS-IMAGE.md](docs/TOOLS-IMAGE.md)). The planned evaluation comment is described in [docs/MAP-EVALUATION.md](docs/MAP-EVALUATION.md).
+
 To use as a GitHub Action in your workflow:
 
 ```yaml
@@ -189,7 +191,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Validate maps
-        uses: kog-teeworlds/maps-workflow@main
+        uses: KoG-teeworlds/maps-workflow@<commit sha> # v1.0.0
         with:
           maps: "path/to/map1.map,path/to/map2.map"
           action: check
