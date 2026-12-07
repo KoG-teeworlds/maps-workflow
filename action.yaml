@@ -28,32 +28,25 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    - uses: actions/checkout@v4
-
-    - name: Install uv
-      uses: astral-sh/setup-uv@v3
-
-    - name: "Set up Python"
-      uses: actions/setup-python@v5
-      with:
-        python-version: 3.12
-
-    - name: Cache the virtualenv
-      uses: actions/cache@v4
-      with:
-        path: ./.venv
-        key: ${{ runner.os }}-venv-${{ hashFiles('**/uv.lock') }}
-
-    - name: Install the project
-      shell: bash
-      run: |
-        uv sync --all-extras --dev
-      working-directory: ${{ github.action_path }}
-
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         repository: ${{ inputs.GITHUB_REPOSITORY }}
         token: ${{ inputs.GITHUB_TOKEN }}
+        persist-credentials: false
+
+    - name: Get the toolchain image
+      shell: bash
+      env:
+        IMAGE_TAG: ${{ github.action_ref }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -eu
+        image="ghcr.io/kog-teeworlds/maps-workflow-tools:${IMAGE_TAG}"
+        if ! docker pull --quiet "$image" > /dev/null; then
+          echo "::warning::Image $image not available, building it from the action source"
+          docker build --quiet --tag "$image" "$ACTION_PATH" > /dev/null
+        fi
+        echo "MAPS_WORKFLOW_IMAGE=$image" >> "$GITHUB_ENV"
 
     - name: Get the result
       id: map-workflow-output
@@ -62,6 +55,15 @@ runs:
         INPUT_MAPS: ${{ inputs.maps }}
       run: |
         set -uo pipefail
+
+        run_tool() {
+          local mount_mode="$1"
+          shift
+          docker run --rm --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:$mount_mode" \
+            "$MAPS_WORKFLOW_IMAGE" "$@"
+        }
 
         IFS=',' read -ra FILES <<< "$INPUT_MAPS"
         overall_status=0
@@ -91,7 +93,7 @@ runs:
                 overall_status=1
                 continue
               fi
-              if ! uv run maps_workflow/main.py --ci --action check --map "$map_path" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
+              if ! run_tool ro --ci --action check --map "$map_path" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
                 overall_status=1
               fi
             done
@@ -101,14 +103,14 @@ runs:
             if [[ ${#FILES[@]} -ne 1 ]] || ! csv_path="$(resolve_workspace_path "${FILES[0]}")"; then
               echo "❌ generate_votes requires one workspace-relative CSV path." >> "$GITHUB_STEP_SUMMARY"
               overall_status=1
-            elif ! uv run maps_workflow/main.py --ci --action generate_votes \
+            elif ! run_tool rw --ci --action generate_votes \
               --mapscsv "$csv_path" --output-dir "$GITHUB_WORKSPACE/votes" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
               overall_status=1
             fi
             ;;
 
           check_if_vote_exists)
-            if ! uv run maps_workflow/main.py --ci --action check_if_vote_exists \
+            if ! run_tool ro --ci --action check_if_vote_exists \
               --mapscsv "$GITHUB_WORKSPACE/maps.csv" >> "$GITHUB_STEP_SUMMARY" 2>&1; then
               overall_status=1
             fi
@@ -128,4 +130,3 @@ runs:
 
         exit "$overall_status"
       shell: bash
-      working-directory: ${{ github.action_path }}
