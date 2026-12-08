@@ -240,8 +240,10 @@ from maps_workflow.rules.base import BaseRule, BaseRuleParams
 from maps_workflow.core.models import Violation
 from pydantic import Field
 
+
 class MyRuleParams(BaseRuleParams):
     my_parameter: str = Field(..., description="A parameter for my rule")
+
 
 class MyRule(BaseRule):
     @classmethod
