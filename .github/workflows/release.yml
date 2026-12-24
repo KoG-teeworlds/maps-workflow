@@ -73,6 +73,9 @@ jobs:
           docker run --rm --network none --read-only --entrypoint python \
             --volume "$PWD/tests/maps:/maps:ro" maps-workflow-tools:smoke \
             -c 'import twmap, polars, numpy, pydantic; m = twmap.Map("/maps/tiny_finishable_map.map"); assert len(m.groups) > 0; print("ok")'
+          docker run --rm --network none --read-only \
+            --volume "$PWD/tests/maps:/maps:ro" maps-workflow-tools:smoke \
+            --action check --ci --map /maps/tiny_finishable_map.map | grep -q "Workflow completed successfully"
 
       - name: Push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
