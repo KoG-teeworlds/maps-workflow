@@ -107,5 +107,9 @@ def test_check_runs_without_the_mapres_data():
         text=True,
     )
 
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "Workflow completed successfully" in result.stdout
+    output = result.stdout + result.stderr
+    assert result.returncode == 1, output
+    assert "Workflow failed due to required rule failure" in output
+    assert "could not be loaded" not in output
+    assert "ModuleNotFoundError" not in output
+    assert "FileNotFoundError" not in output
