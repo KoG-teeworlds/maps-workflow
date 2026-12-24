@@ -33,8 +33,24 @@ def load_rule_from_module(rule_name) -> types.ModuleType | None:
     try:
         module = importlib.import_module(f"maps_workflow.{rule_name}")
         return module
-    except ModuleNotFoundError:
-        logging.warning(f"⚠️ Module 'maps_workflow.{rule_name}' not found.")
+    except Exception:
+        logging.exception(f"⚠️ Module 'maps_workflow.{rule_name}' could not be loaded.")
+        return None
+
+
+def _build_rule(rule, raw_file, map_data) -> BaseRule | None:
+    """Instantiate the rule class, or None when module, class or params are broken."""
+    rule_module = load_rule_from_module(rule.module)
+    if rule_module is None:
+        return None
+    rule_class = getattr(rule_module, rule.class_name, None)
+    if rule_class is None:
+        logging.warning(f"⚠️ Rule class '{rule.class_name}' not found in module '{rule.module}'.")
+        return None
+    try:
+        return rule_class(raw_file, map_data, rule.params)
+    except Exception:
+        logging.exception(f"⚠️ Rule '{rule.name}' could not be created.")
         return None
 
 
@@ -66,18 +82,7 @@ def handle_rule_error(
     if rule.type == "require":
         current_rule_status.status = Status.FAILED
         logging.error(require_log_message)
-        newline = "\n"
-        violations_text = (
-            f"{newline}{newline.join([f'- {r}' for r in rule.violations])}"
-            if rule.violations
-            else f"{newline}- No violations detected"
-        )
-        result_string = (
-            f"{newline}#### {STATUS_SYMBOL.get(rule.status, '❌')} {rule.rule.name}{newline}"
-            f"**Explanation**: {rule.explain if rule.status != Status.COMPLETED else '-'}{newline}"
-            f"**Violations**: {violations_text}"
-        )
-        return False, result_string
+        return False, format_rule_summary(current_rule_status)
     if rule.type == "fail":
         current_rule_status.status = Status.WARN
         logging.error(fail_log_message)
@@ -125,17 +130,15 @@ def _process_single_rule(rule_config, rule_status, raw_file, map_data):
         current_rule_status.passed = Status.FAILED
         return None
 
-    # Load rule module
-    rule_module = load_rule_from_module(rule.module)
-    if not rule_module:
-        current_rule_status.passed = Status.FAILED
-        return None
-
-    rule_func: BaseRule | None = getattr(rule_module, rule.class_name, None)(raw_file, map_data, rule.params)
+    rule_func = _build_rule(rule, raw_file, map_data)
     if rule_func is None:
-        logging.warning(f"⚠️ Rule function '{rule.name}' not found in module '{rule.module}'.")
-        current_rule_status.passed = Status.WARN
-        return None
+        return handle_rule_error(
+            rule,
+            current_rule_status,
+            f"❌ Rule '{rule.name}' could not be loaded (REQUIRED). Exiting with error.",
+            f"⚠️ Rule '{rule.name}' could not be loaded but continuing.",
+            f"⏭️ Rule '{rule.name}' could not be loaded but skipping.",
+        )
 
     return _execute_single_rule(rule, rule_func, current_rule_status)
 

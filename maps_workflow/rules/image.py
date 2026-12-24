@@ -1,8 +1,5 @@
 import hashlib
-import os
-from genericpath import isfile
 from pathlib import Path
-from posixpath import join
 
 from pydantic import BaseModel
 
@@ -14,17 +11,35 @@ class ValidParams(BaseModel):
     pass
 
 
+MAPRES_DIRECTORY = Path("data/mapres")
+CUSTOM_MAPRES_DIRECTORY = Path("data/custom_mapres")
+
+
+def list_stems(directory: Path) -> set[str] | None:
+    if not directory.is_dir():
+        return None
+    return {path.stem for path in directory.iterdir() if path.is_file()}
+
+
 class Valid(BaseRule):
     params: ValidParams
-    __external_mapres: list = [Path(f).stem for f in os.listdir("./data/mapres") if isfile(join("./data/mapres", f))]
-    __custom_mapres: list = [
-        Path(f).stem for f in os.listdir("./data/custom_mapres") if isfile(join("./data/custom_mapres", f))
-    ]
 
     def get_params_model(self):
         return ValidParams
 
     def evaluate(self):
+        external_mapres = list_stems(MAPRES_DIRECTORY)
+        custom_mapres = list_stems(CUSTOM_MAPRES_DIRECTORY)
+        lists = {MAPRES_DIRECTORY: external_mapres, CUSTOM_MAPRES_DIRECTORY: custom_mapres}
+        missing = [str(directory) for directory, stems in lists.items() if stems is None]
+        if missing:
+            return [
+                RuleViolationError(
+                    message=f"The mapres lists are not available ({', '.join(missing)}), images cannot be checked.",
+                    errors=missing,
+                )
+            ]
+
         violations = []
         for image in self.map_file.images:
             if image.height() % 16 != 0:
@@ -51,7 +66,7 @@ class Valid(BaseRule):
                     # print(image.name)
                     # print(sha512_hash.hexdigest())
                     # TODO: Check hash against known hashes otherwise ask for permission
-                    if f"{image.name}-{sha512_hash.hexdigest()}" not in self.__custom_mapres:
+                    if f"{image.name}-{sha512_hash.hexdigest()}" not in custom_mapres:
                         violations.append(
                             RuleViolationError(
                                 message=f"{image.name}-{sha512_hash.hexdigest()}.png is not an allowed custom mapres. "
@@ -68,7 +83,7 @@ class Valid(BaseRule):
                     )
 
             if image.is_external():
-                if image.name not in self.__external_mapres:
+                if image.name not in external_mapres:
                     violations.append(
                         RuleViolationError(
                             message=f"{image.name} is not a valid mapres, "
