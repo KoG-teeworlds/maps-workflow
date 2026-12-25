@@ -59,8 +59,9 @@ runs:
         run_tool() {
           local mount_mode="$1"
           shift
-          docker run --rm --network none --read-only --cap-drop ALL \
+          timeout --kill-after=10 300 docker run --rm --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+            --memory 1g --memory-swap 1g --pids-limit 128 --cpus 1 \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:$mount_mode" \
             "$MAPS_WORKFLOW_IMAGE" "$@"
         }
@@ -122,10 +123,12 @@ runs:
             ;;
         esac
 
+        delimiter="ghadelim_$(openssl rand -hex 16)"
         {
-          echo "status<<EOF"
-          cat "$GITHUB_STEP_SUMMARY"
-          echo "EOF"
+          echo "status<<$delimiter"
+          LC_ALL=C tr -d '\000-\010\013\014\016-\037\177' < "$GITHUB_STEP_SUMMARY" | sed 's/@/@\xe2\x80\x8b/g'
+          echo
+          echo "$delimiter"
         } >> "$GITHUB_OUTPUT"
 
         exit "$overall_status"
