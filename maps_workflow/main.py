@@ -36,6 +36,9 @@ def load_rule_from_module(rule_name) -> types.ModuleType | None:
     except ModuleNotFoundError:
         logging.warning(f"⚠️ Module 'maps_workflow.{rule_name}' not found.")
         return None
+    except (ImportError, OSError) as exception:
+        logging.error(f"❌ Module 'maps_workflow.{rule_name}' failed to load: {exception}")
+        return None
 
 
 def load_all_rules(directory="rules/", exclude=None):
@@ -66,17 +69,7 @@ def handle_rule_error(
     if rule.type == "require":
         current_rule_status.status = Status.FAILED
         logging.error(require_log_message)
-        newline = "\n"
-        violations_text = (
-            f"{newline}{newline.join([f'- {r}' for r in rule.violations])}"
-            if rule.violations
-            else f"{newline}- No violations detected"
-        )
-        result_string = (
-            f"{newline}#### {STATUS_SYMBOL.get(rule.status, '❌')} {rule.rule.name}{newline}"
-            f"**Explanation**: {rule.explain if rule.status != Status.COMPLETED else '-'}{newline}"
-            f"**Violations**: {violations_text}"
-        )
+        result_string = format_rule_summary(current_rule_status)
         return False, result_string
     if rule.type == "fail":
         current_rule_status.status = Status.WARN
@@ -122,19 +115,20 @@ def _process_single_rule(rule_config, rule_status, raw_file, map_data):
 
     if not all(can_run_rule(dep) for dep in rule.depends_on):
         logging.info(f"⏭️  Skipping '{rule.name}' due to unmet dependencies.")
-        current_rule_status.passed = Status.FAILED
+        current_rule_status.status = Status.FAILED
         return None
 
     # Load rule module
     rule_module = load_rule_from_module(rule.module)
     if not rule_module:
-        current_rule_status.passed = Status.FAILED
-        return None
+        current_rule_status.status = Status.FAILED
+        message = f"Rule '{rule.name}' could not be loaded"
+        return handle_rule_error(rule, current_rule_status, message, message, message)
 
     rule_func: BaseRule | None = getattr(rule_module, rule.class_name, None)(raw_file, map_data, rule.params)
     if rule_func is None:
         logging.warning(f"⚠️ Rule function '{rule.name}' not found in module '{rule.module}'.")
-        current_rule_status.passed = Status.WARN
+        current_rule_status.status = Status.WARN
         return None
 
     return _execute_single_rule(rule, rule_func, current_rule_status)
