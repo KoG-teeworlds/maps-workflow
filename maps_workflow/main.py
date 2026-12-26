@@ -66,17 +66,7 @@ def handle_rule_error(
     if rule.type == "require":
         current_rule_status.status = Status.FAILED
         logging.error(require_log_message)
-        newline = "\n"
-        violations_text = (
-            f"{newline}{newline.join([f'- {r}' for r in rule.violations])}"
-            if rule.violations
-            else f"{newline}- No violations detected"
-        )
-        result_string = (
-            f"{newline}#### {STATUS_SYMBOL.get(rule.status, '❌')} {rule.rule.name}{newline}"
-            f"**Explanation**: {rule.explain if rule.status != Status.COMPLETED else '-'}{newline}"
-            f"**Violations**: {violations_text}"
-        )
+        result_string = format_rule_summary(current_rule_status)
         return False, result_string
     if rule.type == "fail":
         current_rule_status.status = Status.WARN
@@ -192,6 +182,15 @@ def execute_rules(raw_file, map_data, config) -> tuple[bool, str]:
     return True, result_string
 
 
+def check_map(path: str, config) -> tuple[bool, str]:
+    """Run the file rules before parsing, so the parser never sees a map over the limits."""
+    file_rules = {"rules": [rule for rule in config["rules"] if rule.get("module") == "rules.file"]}
+    passed, summary = execute_rules(path, None, file_rules)
+    if not passed:
+        return passed, summary
+    return execute_rules(path, twmap.Map(path), config)
+
+
 def generate_rules_file():
     """Generate a list of all available rules with their descriptions."""
     config = load_all_rules("map_rules/", exclude=[])
@@ -243,8 +242,7 @@ if __name__ == "__main__":
                 excluded = args.skip.split(",") if "," in args.skip else [args.skip]
 
             config = load_all_rules("map_rules/", exclude=excluded)
-            tw_map = twmap.Map(args.map)
-            result = execute_rules(args.map, tw_map, config)
+            result = check_map(args.map, config)
 
             if args.ci:
                 output.append(f"## Output for map `{file_path.name}`")
