@@ -48,7 +48,7 @@ def test_cli_rejects_oversized_map_before_parsing(tmp_path):
 def test_composite_action_limits_the_container_and_uses_a_random_output_delimiter():
     action = (REPOSITORY_ROOT / "action.yaml").read_text(encoding="utf-8")
 
-    for flag in ("--memory 1g", "--memory-swap 1g", "--pids-limit", "--cpus", "timeout --kill-after"):
+    for flag in ("--memory 1g", "--memory-swap 1g", "--pids-limit", "--cpus", "timeout --signal=TERM --kill-after=10 300"):
         assert flag in action
     assert "status<<EOF" not in action
     assert 'echo "status<<$delimiter"' in action
