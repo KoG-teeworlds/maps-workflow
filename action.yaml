@@ -56,14 +56,34 @@ runs:
       run: |
         set -uo pipefail
 
+        exec 3>&2
+        container_name=""
+        run_count=0
+        cleanup_container() {
+          if [[ -n "$container_name" ]]; then
+            docker rm --force "$container_name" > /dev/null 2>&1 || true
+            container_name=""
+          fi
+        }
+        trap cleanup_container EXIT
+
         run_tool() {
           local mount_mode="$1"
           shift
-          timeout --kill-after=10 300 docker run --rm --network none --read-only --cap-drop ALL \
+          local status=0
+          run_count=$((run_count + 1))
+          container_name="maps-workflow-${GITHUB_RUN_ID:-0}-${GITHUB_RUN_ATTEMPT:-0}-$$-${run_count}"
+          timeout --signal=TERM --kill-after=10 300 docker run --rm --name "$container_name" --network none --read-only --cap-drop ALL \
             --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
             --memory 1g --memory-swap 1g --pids-limit 128 --cpus 1 \
             --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE:$mount_mode" \
-            "$MAPS_WORKFLOW_IMAGE" "$@"
+            "$MAPS_WORKFLOW_IMAGE" "$@" || status=$?
+          if [[ "$status" -eq 124 || "$status" -eq 137 ]]; then
+            echo "::error::The map tool ran longer than 300 s and was stopped" >&3
+            echo "The map tool ran longer than 300 s and was stopped." >&2
+          fi
+          cleanup_container
+          return "$status"
         }
 
         IFS=',' read -ra FILES <<< "$INPUT_MAPS"
